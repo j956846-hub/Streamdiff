@@ -1,0 +1,186 @@
+% ============================================================
+% Figure 1: StreamDiff Overall Architecture
+% 使用方法见文件末尾说明
+% ============================================================
+
+\begin{figure}[t]
+    \centering
+    \resizebox{\columnwidth}{!}{
+    \begin{tikzpicture}[
+        node distance=0.55cm,
+        % ---- 颜色定义 ----
+        box_cam/.style={
+            rectangle, draw=black, line width=0.5pt,
+            fill=blue!15, rounded corners=3pt,
+            minimum width=2.3cm, minimum height=0.7cm,
+            align=center, font=\footnotesize
+        },
+        box_lidar/.style={
+            rectangle, draw=black, line width=0.5pt,
+            fill=orange!20, rounded corners=3pt,
+            minimum width=2.3cm, minimum height=0.7cm,
+            align=center, font=\footnotesize
+        },
+        box_fusion/.style={
+            rectangle, draw=black, line width=0.5pt,
+            fill=green!15, rounded corners=3pt,
+            minimum width=2.3cm, minimum height=0.7cm,
+            align=center, font=\footnotesize
+        },
+        box_temporal/.style={
+            rectangle, draw=black, line width=0.5pt,
+            fill=purple!12, rounded corners=3pt,
+            minimum width=2.8cm, minimum height=0.7cm,
+            align=center, font=\footnotesize
+        },
+        box_decoder/.style={
+            rectangle, draw=black, line width=0.8pt,
+            fill=red!10, rounded corners=5pt,
+            minimum width=6.8cm, minimum height=2.8cm,
+            align=center, font=\footnotesize
+        },
+        box_decoder_inner/.style={
+            rectangle, draw=black, line width=0.4pt,
+            fill=white, rounded corners=2pt,
+            minimum width=5.8cm, minimum height=0.65cm,
+            align=center, font=\scriptsize
+        },
+        box_output/.style={
+            rectangle, draw=black, line width=0.6pt,
+            fill=yellow!20, rounded corners=5pt,
+            minimum width=4.5cm, minimum height=0.75cm,
+            align=center, font=\footnotesize\bfseries
+        },
+        arrow/.style={
+            ->, >=stealth, line width=0.5pt, draw=black!70
+        },
+        arrow_thick/.style={
+            ->, >=stealth, line width=1.0pt, draw=black
+        },
+        label_font/.style={font=\footnotesize\itshape},
+    ]
+
+    % ===================== 第1行: 输入 =====================
+    \node[box_cam] (cam_input) at (0, 0)
+        {多视角相机\\\tiny Multi-view Cameras};
+
+    \node[box_lidar, right=1.5cm of cam_input] (lidar_input)
+        {激光雷达\\\tiny LiDAR Point Cloud};
+
+    \node[box_temporal, right=1.5cm of lidar_input] (prev_det)
+        {第 $t\!-\!1$ 帧预测框\\\tiny Previous-frame Detections};
+
+    % ===================== 第2行: 编码器 =====================
+    \node[box_cam, below=0.7cm of cam_input] (cam_enc)
+        {Swin-T + LSS\\\tiny w/ Efficient BEV Pooling};
+
+    \node[box_lidar, below=0.7cm of lidar_input] (lidar_enc)
+        {VoxelNet\\\tiny Sparse Conv};
+
+    \node[box_temporal, below=0.7cm of prev_det] (ego_motion)
+        {自车运动补偿\\\tiny Ego-Motion $\mathbf{M}_{t-1\to t}$};
+
+    % ===================== 第3行: BEV 特征 =====================
+    \node[box_cam, below=0.6cm of cam_enc] (bev_cam)
+        {相机 BEV 特征\\\tiny $\mathbf{F}_{\text{cam}}$};
+
+    \node[box_lidar, below=0.6cm of lidar_enc] (bev_lidar)
+        {激光雷达 BEV 特征\\\tiny $\mathbf{F}_{\text{lidar}}$};
+
+    \node[box_temporal, below=0.6cm of ego_motion] (prior_boxes)
+        {时序先验框\\\tiny $\tilde{\mathbf{B}}_t$ (Eq.8)};
+
+    % ===================== 第4行: 融合 + 噪声 =====================
+    \node[box_fusion, below=0.8cm of bev_cam, xshift=1.0cm] (convfuser)
+        {ConvFuser\\\tiny Eq. (1)
+         \\[-2pt] {\tiny 统一 BEV 特征 $\mathbf{F}$}};
+
+    \node[box_temporal, below=0.8cm of prior_boxes] (noisy_init)
+        {含噪初始化\\\tiny $\mathbf{b}_{S_\text{init}}$ (Eq.9)};
+
+    % ===================== 第5行: 解码器（大框） =====================
+    \node[box_decoder, below=1.0cm of convfuser, yshift=-0.8cm]
+        (decoder) {
+            \textbf{跨模态去噪解码器 (Cross-Modal Denoising Decoder)}
+            \\[4pt]
+            \begin{tikzpicture}[node distance=0.35cm]
+                \node[box_decoder_inner] (step_label)
+                    {\textbf{去噪步 $s = S_\text{init}, \ldots, 1$} \quad
+                     $\alpha(s)=\sigma\!\left(\frac{s-s_0}{\tau}\right)$ (Eq.17)};
+                \node[box_decoder_inner, below=0.3cm of step_label] (step1)
+                    {$\mathbf{Q}_s^{(0)}\!=\!\text{MLP}(\text{SinE}(\mathbf{B}_s),\text{SinE}(s))$};
+                \node[box_decoder_inner, below=0.25cm of step1] (step2)
+                    {$\alpha(s)\!\cdot\!\text{CrossAttn}(\mathbf{Q},\mathbf{F}_{\text{cam}})
+                     \;+\;
+                     (1\!-\!\alpha(s))\!\cdot\!\text{CrossAttn}(\mathbf{Q},\mathbf{F}_{\text{lidar}})$
+                     \hfill (Eq.15)};
+                \node[box_decoder_inner, below=0.25cm of step2] (step3)
+                    {SelfAttn $\to$ FFN \hfill 重复 $S$ 步};
+                \node[box_decoder_inner, below=0.25cm of step3, fill=red!5] (step4)
+                    {预测 $\hat{\mathbf{b}}_0$ + 类别 $\hat{\mathbf{p}}$ \hfill (Eq.6)};
+            \end{tikzpicture}
+        };
+
+    % ===================== 第6行: 输出 =====================
+    \node[box_output, below=0.7cm of decoder] (output)
+        {最终 3D 预测 \quad $\hat{\mathbf{B}}_t$\\[-1pt]
+         \scriptsize (无 NMS · 端到端 · 流式推理)};
+
+    % ===================== 箭头 =====================
+    % 输入 → 编码器
+    \draw[arrow] (cam_input)  -- (cam_enc);
+    \draw[arrow] (lidar_input) -- (lidar_enc);
+    \draw[arrow] (prev_det)   -- (ego_motion);
+
+    % 编码器 → BEV
+    \draw[arrow] (cam_enc)  -- (bev_cam);
+    \draw[arrow] (lidar_enc) -- (bev_lidar);
+    \draw[arrow] (ego_motion) -- (prior_boxes);
+
+    % BEV → ConvFuser
+    \draw[arrow] (bev_cam.north east) -- ++(0.0,0) |- (convfuser.north west);
+    \draw[arrow] (bev_lidar.south east) -- ++(0.0,0) |- (convfuser.south west);
+    \draw[arrow] (bev_cam.east)  -- ++(0.4,0) |- (convfuser.west);
+    \draw[arrow] (bev_lidar.east) -- ++(0.4,0) |- (convfuser.west);
+
+    % 简化: 直接画线到 convfuser
+    \draw[arrow] (bev_cam.south)  -- ++(0,-0.3) -| (convfuser.north);
+    \draw[arrow] (bev_lidar.north) -- ++(0,0.3)  -| (convfuser.north);
+
+    % 先验框 → 含噪初始化
+    \draw[arrow] (prior_boxes) -- (noisy_init);
+
+    % ConvFuser / Noisy Init → 解码器
+    \draw[arrow_thick] (convfuser.south)  -- ++(0,-0.4) -| (decoder.north);
+    \draw[arrow_thick] (noisy_init.south) -- ++(0,-0.4) -| (decoder.north);
+
+    % 解码器 → 输出
+    \draw[arrow_thick] (decoder.south) -- (output.north);
+
+    % ===================== 标签 =====================
+    \node[label_font, above=0.05cm of cam_input, xshift=-0.3cm]
+        {\small\textcircled{1} 多模态编码};
+    \node[label_font, above=0.05cm of prev_det]
+        {\small\textcircled{2} 时序先验构建};
+    \node[label_font, left=0.05cm of decoder.north west, yshift=0.15cm]
+        {\small\textcircled{3} 扩散去噪解码};
+
+    % 右侧注释
+    \node[anchor=west, font=\tiny\itshape, text width=2.0cm,
+          align=left, draw=black!30, fill=gray!5,
+          rounded corners=2pt, inner sep=3pt]
+        at (decoder.east |- noisy_init) {
+            \textbf{核心创新}\\[2pt]
+            \textbullet\ 时序先验\\\quad 热启动替代冷启动\\[2pt]
+            \textbullet\ 模态解耦\\\quad $\alpha(s)$ 动态调度\\[2pt]
+            \textbullet\ 前景采样\\\quad $N\!:\!500\!\to\!80$
+        };
+
+    \end{tikzpicture}
+    }
+    \caption{\textbf{StreamDiff 总体架构。}
+    \textcircled{1} 多视角相机与激光雷达分别经 Swin-T+LSS 和 VoxelNet 编码为 BEV 特征，由 ConvFuser 融合为统一特征 $\mathbf{F}$。
+    \textcircled{2} 第 $t\!-\!1$ 帧预测框经自车运动补偿得到时序先验 $\tilde{\mathbf{B}}_t$，注入受控噪声后作为初始含噪状态 $\mathbf{B}_{S_\text{init}}$。
+    \textcircled{3} 跨模态去噪解码器执行 $S=1\sim2$ 步去噪，动态调度相机/激光雷达注意力权重 $\alpha(s)$，输出最终 3D 预测框，无需 NMS。}
+    \label{fig:architecture}
+\end{figure}

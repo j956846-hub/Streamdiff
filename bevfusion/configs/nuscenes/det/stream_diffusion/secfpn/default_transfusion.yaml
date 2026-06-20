@@ -1,0 +1,52 @@
+model:
+  heads:
+    object:
+      type: TransFusionHead
+      num_proposals: 200
+      decoder_layer:
+        type: TransFusionTransformerDecoderLayer
+        attn_cfgs:
+          type: MultiheadAttention
+          embed_dims: 128
+          num_heads: 8
+          dropout: 0.1
+        ffn_cfgs:
+          type: FFN
+          embed_dims: 128
+          feedforward_channels: 256
+          num_fcs: 2
+          ffn_drop: 0.1
+          act_cfg:
+            type: ReLU
+            inplace: true
+        operation_order:
+          - self_attn
+          - norm
+          - cross_attn
+          - norm
+          - ffn
+          - norm
+      train_cfg:
+        dataset: nuScenes
+        point_cloud_range: [-54.0, -54.0, -5.0, 54.0, 54.0, 3.0]
+        grid_size: [1440, 1440, 41]
+        voxel_size: [0.075, 0.075, 0.2]
+        out_size_factor: 8
+        gaussian_overlap: 0.1
+        min_radius: 2
+        pos_weight: -1
+        code_weights: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.2, 0.2]
+        assigner:
+          type: HungarianAssigner3D
+          iou_calculator:
+            type: BboxOverlaps3D
+            coordinate: lidar
+          cls_cost:
+            type: FocalLossCost
+            weight: 2.0
+          reg_cost:
+            type: BBox3DL1Cost
+            weight: 0.25
+          iou_cost:
+            type: IoU3DCost
+            weight: 0.0
